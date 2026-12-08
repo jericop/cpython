@@ -215,5 +215,13 @@ func getEOL(version *semver.Version) (*time.Time, error) {
 }
 
 func main() {
+	if targets := os.Getenv(backfillTargetsEnv); targets != "" {
+		if err := backfill(targets); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	retrieve.NewMetadata("python", getAllVersions, generateMetadata)
 }

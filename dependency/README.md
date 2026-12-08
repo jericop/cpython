@@ -52,3 +52,20 @@ docker run \
 ```
 
 See [actions/compile/README.md](actions/compile/README.md) for more details.
+
+## Adding a target to versions that are already shipped
+
+The update workflow only builds versions that are newer than the ones in
+`buildpack.toml`. When a new target is added (e.g. a new Ubuntu release), versions
+that are already listed never get it. To add the target to them:
+
+* **GitHub:** run the `Backfill Dependency Targets` workflow. It defaults to a dry
+  run, which compiles and tests the tarballs, then prints the `buildpack.toml`
+  diff in the job summary and attaches the file as an artifact. Nothing is
+  uploaded and no PR is opened until `dry_run` is turned off.
+* **Locally:** run `./backfill-targets.sh --targets resolute` (see `--help`). It
+  compiles and tests the tarballs with Docker and updates `buildpack.toml`.
+  The tarballs still need to be uploaded; the commands are printed.
+
+Both set `BACKFILL_TARGETS` for retrieval, which then generates metadata for the
+missing targets of the existing versions instead of looking for new versions.
