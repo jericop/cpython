@@ -16,9 +16,9 @@ shopt -s inherit_errexit 2> /dev/null || true # not available in bash 3.2 (macOS
 
 usage() {
   cat <<'EOF'
-Usage: dependency/backfill-targets.sh [--targets resolute] [--version 3.14.10] [--skip-test]
+Usage: dependency/backfill-targets.sh [--targets all] [--version 3.14.10] [--skip-test]
 
-  --targets    comma separated targets to add (default: resolute)
+  --targets    "all" (every missing target) or comma separated targets (default: all)
   --version    only add the targets to this version (default: every version)
   --skip-test  do not run dependency/test against the compiled tarballs
 
@@ -26,7 +26,7 @@ Requires docker, go, jq and jam. buildpack.toml is updated in place.
 EOF
 }
 
-targets="resolute"
+targets="all"
 only_version=""
 skip_test="false"
 

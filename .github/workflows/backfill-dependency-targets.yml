@@ -5,23 +5,29 @@ name: Backfill Dependency Targets (Retrieve, Compile, Print buildpack.toml, opti
 # release), the versions we already ship never get it. This workflow builds the
 # missing targets for the versions already in buildpack.toml.
 #
-# It defaults to a dry run: nothing is uploaded to S3 and no PR is opened. The
-# resulting buildpack.toml diff is printed in the job summary and the full file
-# is attached as the `buildpack.toml` artifact, so it can be reviewed first.
-# The URIs of a dry run are the ones an upload would produce.
+# To use it after adding a target (e.g. resolute) to the Dockerfiles, the
+# retrieval code and the tests, run it with the defaults. It compiles and tests
+# the missing targets, uploads the tarballs, and opens a PR that adds them to
+# buildpack.toml. Like update-dependencies-from-metadata.yml, it reuses its
+# branch (and the PR) if it already exists, so running it again adds to that PR.
+#
+# With dry_run, nothing is uploaded to S3 and no branch or PR is created. The
+# buildpack.toml diff is printed in the job summary and the full file is
+# attached as the `buildpack.toml` artifact, so it can be reviewed first. The
+# URIs of a dry run are the ones an upload would produce.
 
 on:
   workflow_dispatch:
     inputs:
       targets:
-        description: 'Comma separated targets to add to the existing versions (e.g. resolute)'
+        description: 'Targets to add to the existing versions: "all" (every target that is missing) or a comma separated list (e.g. resolute)'
         required: true
-        default: 'resolute'
+        default: 'all'
         type: string
       dry_run:
-        description: 'Only print the buildpack.toml changes. Skips the S3 upload and the PR.'
+        description: 'Only print the buildpack.toml changes. Skips the S3 upload, the branch and the PR.'
         required: true
-        default: true
+        default: false
         type: boolean
 
 concurrency:
@@ -76,6 +82,10 @@ jobs:
           echo "id=python" >> "$GITHUB_OUTPUT"
           echo "length=${length}" >> "$GITHUB_OUTPUT"
           printf "compilation-json<<%s\n%s\n%s\n" "${delimiter}" "${compilation}" "${delimiter}" >> "$GITHUB_OUTPUT"
+
+          if [[ "${length}" == "0" ]]; then
+            echo "Nothing to backfill: every version in buildpack.toml already has the requested targets." | tee -a "${GITHUB_STEP_SUMMARY}"
+          fi
 
       - name: Upload metadata.json
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -265,13 +275,11 @@ jobs:
           shopt -s inherit_errexit
 
           expected="$(jq 'length' "${OUTPUT_DIR}/metadata.json")"
-          added="$(git diff -U0 buildpack.toml | grep -c '^+  \[\[metadata.dependencies\]\]' || true)"
-          removed="$(git diff -U0 buildpack.toml | grep -c '^-  \[\[metadata.dependencies\]\]' || true)"
 
           {
             echo "## buildpack.toml changes (dry run: ${DRY_RUN})"
             echo
-            echo "Metadata entries: ${expected}, dependencies added: ${added}, removed: ${removed}"
+            echo "Metadata entries generated: ${expected}"
             echo
             echo '```diff'
             git diff buildpack.toml
@@ -282,10 +290,27 @@ jobs:
           cat buildpack.toml
           echo "::endgroup::"
 
-          if [[ "${added}" != "${expected}" || "${removed}" != "0" ]]; then
-            echo "expected ${expected} added and 0 removed dependencies" >&2
-            exit 1
-          fi
+          # Every generated entry must be in buildpack.toml. On a re-run the branch
+          # already has them, so counting what changed would not work.
+          python3 - "${OUTPUT_DIR}/metadata.json" buildpack.toml <<'PY'
+          import json
+          import sys
+          import tomllib
+
+          with open(sys.argv[1]) as f:
+              entries = json.load(f)
+          with open(sys.argv[2], "rb") as f:
+              dependencies = tomllib.load(f)["metadata"]["dependencies"]
+
+          def key(entry):
+              return (entry["version"], entry["os"], entry["arch"], tuple(entry["stacks"]))
+
+          have = {key(d) for d in dependencies if d["id"] == "python"}
+          missing = [e for e in entries if key(e) not in have]
+          for e in missing:
+              print(f"not in buildpack.toml: {e['version']} {e['os']}/{e['arch']} {e['stacks']}", file=sys.stderr)
+          sys.exit(1 if missing else 0)
+          PY
 
       - name: Upload buildpack.toml
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -298,7 +323,7 @@ jobs:
         if: ${{ !inputs.dry_run }}
         uses: paketo-buildpacks/github-config/actions/pull-request/create-commit@main
         with:
-          message: "Updating buildpack.toml with ${{ inputs.targets }} for existing versions"
+          message: "Updating buildpack.toml with ${{ inputs.targets == 'all' && 'missing targets' || inputs.targets }} for existing versions"
           pathspec: "."
           keyid: ${{ secrets.PAKETO_BOT_GPG_SIGNING_KEY_ID }}
           key: ${{ secrets.PAKETO_BOT_GPG_SIGNING_KEY }}
@@ -310,10 +335,21 @@ jobs:
           branch: automation/dependencies/backfill-targets
           token: ${{ secrets.PAKETO_BOT_GITHUB_TOKEN }}
 
-      - name: Open Pull Request
-        if: ${{ !inputs.dry_run && steps.commit.outputs.commit_sha != '' }}
+      - name: Open Pull Request (no semver label)
+        if: ${{ !inputs.dry_run && steps.commit.outputs.commit_sha != '' && steps.update.outputs.semver_bump == '' }}
         uses: paketo-buildpacks/github-config/actions/pull-request/open@main
         with:
           token: ${{ secrets.PAKETO_BOT_GITHUB_TOKEN }}
-          title: "Updates buildpack.toml with ${{ inputs.targets }} for existing versions"
+          title: "Updates buildpack.toml with ${{ inputs.targets == 'all' && 'missing targets' || inputs.targets }} for existing versions"
+          body: "Adds targets to the python versions that were already in buildpack.toml. The update workflow only builds newer versions, so these never got them. The tarballs were compiled, tested and uploaded by ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Merging makes them available."
           branch: automation/dependencies/backfill-targets
+
+      - name: Open Pull Request
+        if: ${{ !inputs.dry_run && steps.commit.outputs.commit_sha != '' && steps.update.outputs.semver_bump != '' }}
+        uses: paketo-buildpacks/github-config/actions/pull-request/open@main
+        with:
+          token: ${{ secrets.PAKETO_BOT_GITHUB_TOKEN }}
+          title: "Updates buildpack.toml with ${{ inputs.targets == 'all' && 'missing targets' || inputs.targets }} for existing versions"
+          body: "Adds targets to the python versions that were already in buildpack.toml. The update workflow only builds newer versions, so these never got them. The tarballs were compiled, tested and uploaded by ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Merging makes them available."
+          branch: automation/dependencies/backfill-targets
+          label: "semver:${{ steps.update.outputs.semver_bump }}"

@@ -57,14 +57,19 @@ See [actions/compile/README.md](actions/compile/README.md) for more details.
 
 The update workflow only builds versions that are newer than the ones in
 `buildpack.toml`. When a new target is added (e.g. a new Ubuntu release), versions
-that are already listed never get it. To add the target to them:
+that are already listed never get it. To add the target to them, first add it
+to the Dockerfiles (`actions/compile` and `test`), `supportedStacks` in
+`retrieval/main.go`, and the tests. Then:
 
-* **GitHub:** run the `Backfill Dependency Targets` workflow. It defaults to a dry
-  run, which compiles and tests the tarballs, then prints the `buildpack.toml`
-  diff in the job summary and attaches the file as an artifact. Nothing is
-  uploaded and no PR is opened until `dry_run` is turned off.
-* **Locally:** run `./backfill-targets.sh --targets resolute` (see `--help`). It
-  compiles and tests the tarballs with Docker and updates `buildpack.toml`.
+* **GitHub:** run the `Backfill Dependency Targets` workflow with its defaults.
+  It finds every target that is missing from the existing versions, compiles and
+  tests the tarballs, uploads them, and opens a PR that adds them to
+  `buildpack.toml`. Like the update workflow, it reuses its branch and PR if they
+  already exist. A maintainer reviews and merges the PR.
+  Set `dry_run` to only print the `buildpack.toml` diff in the job summary
+  (and attach the file as an artifact) without uploading or opening a PR.
+* **Locally:** run `./backfill-targets.sh` (see `--help`). It compiles and tests
+  the tarballs with Docker and updates `buildpack.toml`.
   The tarballs still need to be uploaded; the commands are printed.
 
 Both set `BACKFILL_TARGETS` for retrieval, which then generates metadata for the

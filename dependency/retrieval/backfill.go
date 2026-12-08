@@ -22,9 +22,22 @@ import (
 // generates metadata for the missing targets of the existing versions instead.
 const backfillTargetsEnv = "BACKFILL_TARGETS"
 
+// backfillAllTargets is the value of BACKFILL_TARGETS that stands for every
+// target in supportedStacks, so a newly added target does not have to be named.
+const backfillAllTargets = "all"
+
 // parseBackfillTargets splits a comma separated list of targets and rejects
-// any target that retrieval does not know how to build.
+// any target that retrieval does not know how to build. "all" stands for every
+// target in supportedStacks.
 func parseBackfillTargets(value string) ([]string, error) {
+	if strings.EqualFold(strings.TrimSpace(value), backfillAllTargets) {
+		var targets []string
+		for _, pair := range supportedStacks {
+			targets = append(targets, pair.target)
+		}
+		return targets, nil
+	}
+
 	var targets []string
 	for _, target := range strings.Split(value, ",") {
 		target = strings.TrimSpace(target)

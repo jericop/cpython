@@ -18,6 +18,8 @@ func TestParseBackfillTargets(t *testing.T) {
 		{name: "one target", value: "resolute", want: []string{"resolute"}},
 		{name: "several targets with spaces", value: "resolute, noble", want: []string{"resolute", "noble"}},
 		{name: "empty items are dropped", value: "resolute,,", want: []string{"resolute"}},
+		{name: "all is every supported target", value: "all", want: []string{"resolute", "noble", "jammy", "NONE"}},
+		{name: "all ignores case and spaces", value: " ALL ", want: []string{"resolute", "noble", "jammy", "NONE"}},
 		{name: "unknown target", value: "plucky", wantErr: true},
 		{name: "only separators", value: " , ", wantErr: true},
 	}
